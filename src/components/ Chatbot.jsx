@@ -12,7 +12,7 @@ import {
 import { FaPaperPlane, FaUserMd, FaUser, FaSpinner } from 'react-icons/fa';
 import styled, { keyframes } from 'styled-components';
 
-/* ===================== styles (your original look & feel) ===================== */
+/* ===================== styles ===================== */
 
 const fadeIn = keyframes`
   from { opacity: 0; transform: translateY(10px); }
@@ -169,41 +169,28 @@ const DoctorAvatar = styled.div`
   justify-content: center;
 `;
 
-/* ===================== logic/helpers ===================== */
+/* ===================== helpers ===================== */
 
-// Dummy logged-in user
 const userId = 1;
 
-/** Format a list of doctors [{name, specialty}] nicely */
 function formatDoctorList(docs) {
   if (!docs || docs.length === 0) return 'No doctors available.';
   return docs.map(d => `${d.name}${d.specialty ? ` (${d.specialty})` : ''}`).join(', ');
 }
 
-/**
- * Try to resolve EMR-style queries from local services.
- * Returns either:
- *  - { text: string, context?: string }  OR
- *  - null (to fall back to LLM)
- */
 async function handleUserQuery(input) {
   const lower = input.toLowerCase().trim();
 
-  // genotype
   if (lower.includes('genotype')) {
     const value = getUserGenotype(userId);
-    const text = `Your genotype is: ${value}.`;
-    return { text, context: `Genotype: ${value}` };
+    return { text: `Your genotype is: ${value}.`, context: `Genotype: ${value}` };
   }
 
-  // blood pressure
   if (lower.includes('blood pressure') || lower.includes('bp')) {
     const bp = getUserBloodPressure(userId);
-    const text = `Your blood pressure is: ${bp}.`;
-    return { text, context: `Blood pressure: ${bp}` };
+    return { text: `Your blood pressure is: ${bp}.`, context: `Blood pressure: ${bp}` };
   }
 
-  // vitals
   if (lower.includes('vitals') || lower.includes('my vitals')) {
     const v = getUserVitals(userId);
     const text =
@@ -211,28 +198,43 @@ async function handleUserQuery(input) {
       `• Heart Rate: ${v.heartRate} bpm\n` +
       `• Temperature: ${v.temperature}\n` +
       `• Weight: ${v.weight}`;
-    const context = `Vitals -> Heart Rate: ${v.heartRate} bpm; Temperature: ${v.temperature}; Weight: ${v.weight}`;
-    return { text, context };
+    return {
+      text,
+      context: `Vitals -> Heart Rate: ${v.heartRate} bpm; Temperature: ${v.temperature}; Weight: ${v.weight}`,
+    };
   }
 
-  // available doctors (today/tomorrow)
   if (lower.includes('available doctors')) {
     const isTomorrow = lower.includes('tomorrow');
     const target = isTomorrow ? new Date(Date.now() + 86400000) : new Date();
     const date = target.toISOString().split('T')[0];
     const docs = getDoctorAvailability(date);
-    const text = `${isTomorrow ? 'Doctors available tomorrow' : 'Doctors available today'}: ${formatDoctorList(docs)}`;
-    return { text, context: `Doctor availability for ${date}: ${formatDoctorList(docs)}` };
+    return {
+      text: `${isTomorrow ? 'Doctors available tomorrow' : 'Doctors available today'}: ${formatDoctorList(docs)}`,
+      context: `Doctor availability for ${date}: ${formatDoctorList(docs)}`
+    };
   }
 
-  // book pregnancy test for tomorrow
   if (lower.includes('book') && lower.includes('pregnancy test') && lower.includes('tomorrow')) {
     const date = new Date(Date.now() + 86400000).toISOString().split('T')[0];
     const text = bookAppointment(userId, date, 'Pregnancy Test', 'Dr. Aisha');
     return { text, context: `Booked: Pregnancy Test on ${date} with Dr. Aisha` };
   }
 
-  return null; // not an EMR query → let LLM handle
+  return null;
+}
+
+// typing effect helper
+function typeWriterEffect(fullText, onUpdate, onDone, speed = 30) {
+  let index = 0;
+  const interval = setInterval(() => {
+    onUpdate(fullText.slice(0, index + 1));
+    index++;
+    if (index === fullText.length) {
+      clearInterval(interval);
+      if (onDone) onDone();
+    }
+  }, speed);
 }
 
 /* ===================== component ===================== */
@@ -243,7 +245,6 @@ export default function MedicalChatbot() {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  // keep last structured medical info for follow-up questions like "is it normal?"
   const [lastContext, setLastContext] = useState('');
   const messagesEndRef = useRef(null);
 
@@ -259,14 +260,21 @@ export default function MedicalChatbot() {
     setLoading(true);
 
     try {
-      // 1) Try EMR/local data first
       const emr = await handleUserQuery(userMsg.text);
 
       if (emr) {
         if (emr.context) setLastContext(emr.context);
-        setMessages(prev => [...prev, { sender: 'bot', text: emr.text }]);
+
+        // typing effect for EMR response
+        setMessages(prev => [...prev, { sender: 'bot', text: '' }]);
+        typeWriterEffect(emr.text, (partial) => {
+          setMessages(prev => {
+            const updated = [...prev];
+            updated[updated.length - 1] = { sender: 'bot', text: partial };
+            return updated;
+          });
+        }, () => setLoading(false));
       } else {
-        // 2) Build context-aware prompt for LLM
         const isFollowUpNormal = userMsg.text.toLowerCase().includes('normal');
         const contextBlock = isFollowUpNormal && lastContext
           ? `Patient previously received this data: ${lastContext}`
@@ -274,7 +282,7 @@ export default function MedicalChatbot() {
 
         const retrievedAdvice = await retrieveRelevantAdvice(userMsg.text);
 
-        const prompt = `You are a professional medical assistant. Provide clear, concise, and non-alarming guidance.
+        const prompt = `You are a medical assistant. Provide clear, concise, and non-alarming guidance.
 ${contextBlock ? contextBlock + '\n' : ''}
 
 Patient Input: "${userMsg.text}"
@@ -283,12 +291,20 @@ Relevant Medical Information (from local RAG): "${retrievedAdvice}"
 Instructions:
 - If the question is "is it normal?", use the provided context if available.
 - Give practical next steps, red flags to watch for, and when to seek in-person care.
-- Keep it friendly and brief.`;
+- Keep it very short. not morthan 20 words`;
 
         const botText = await getLLMResponse(prompt);
-        setMessages(prev => [...prev, { sender: 'bot', text: botText }]);
 
-        // if LLM produced a direct interpretation of vitals/bp, store as context
+        // typing effect for LLM response
+        setMessages(prev => [...prev, { sender: 'bot', text: '' }]);
+        typeWriterEffect(botText, (partial) => {
+          setMessages(prev => {
+            const updated = [...prev];
+            updated[updated.length - 1] = { sender: 'bot', text: partial };
+            return updated;
+          });
+        }, () => setLoading(false));
+
         if (!lastContext && (userMsg.text.toLowerCase().includes('vitals') || userMsg.text.toLowerCase().includes('blood pressure'))) {
           setLastContext(retrievedAdvice || '');
         }
@@ -299,7 +315,6 @@ Instructions:
         ...prev,
         { sender: 'bot', text: "I'm sorry, I encountered an error processing your request. Please try again later." }
       ]);
-    } finally {
       setLoading(false);
     }
   };

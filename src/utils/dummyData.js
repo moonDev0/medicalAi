@@ -17,7 +17,7 @@ export const users = [
   ];
   
   export const doctors = [
-    { name: "Dr. Musa", specialty: "General Physician", available: ["2025-09-01", "2025-09-02"] },
-    { name: "Dr. Aisha", specialty: "Gynecologist", available: ["2025-09-02"] },
+    { name: "Dr. Musa", specialty: "General Physician", available: ["2025-09-05", "2025-09-02"] },
+    { name: "Dr. Aisha", specialty: "Gynecologist", available: ["2025-09-04"] },
   ];
   
