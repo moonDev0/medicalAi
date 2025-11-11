@@ -1,35 +1,24 @@
-import { users, doctors } from "../utils/dummyData";
+// src/services/emrService.js
 
-export function getUserByName(name) {
-  return users.find(u => u.name.toLowerCase() === name.toLowerCase());
+export function getUserBloodPressure(userId) {
+  return "120/80 mmHg";
 }
 
 export function getUserVitals(userId) {
-  const user = users.find(u => u.id === userId);
-  return user?.vitals || "No vitals found.";
-}
-
-export function getUserGenotype(userId) {
-  const user = users.find(u => u.id === userId);
-  return user?.genotype || "Genotype not available.";
-}
-
-export function getUserBloodPressure(userId) {
-  const user = users.find(u => u.id === userId);
-  return user?.bloodPressure || "Blood pressure not available.";
+  return {
+    heartRate: 76,
+    temperature: "36.8°C",
+    weight: "70kg",
+  };
 }
 
 export function getDoctorAvailability(date) {
-  return doctors.filter(doc => doc.available.includes(date));
+  return [
+    { name: "Dr. Aisha Bello", specialty: "Cardiologist", time: "10:00 AM - 2:00 PM" },
+    { name: "Dr. John Okoro", specialty: "Pediatrician", time: "1:00 PM - 5:00 PM" },
+  ];
 }
 
-export function bookAppointment(userId, date, type, doctorName) {
-  const user = users.find(u => u.id === userId);
-  if (!user) return "User not found.";
-  
-  const doctor = doctors.find(d => d.name === doctorName && d.available.includes(date));
-  if (!doctor) return "Doctor not available on that date.";
-
-  user.appointments.push({ date, type, doctor: doctor.name });
-  return `Appointment booked with ${doctor.name} on ${date} for ${type}.`;
+export function bookAppointment(userId, date, reason, doctor) {
+  return `Appointment booked with ${doctor} on ${date} for ${reason}.`;
 }
